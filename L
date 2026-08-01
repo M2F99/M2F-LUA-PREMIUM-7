@@ -1,0 +1,583 @@
+-- M2F-LUA-PREMIUM
+-- Author: palofsc
+-- Target Environment: Roblox Luau / Client-side Exploits (Rivals Fixed & Optimized)
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- Configuration Directory
+local CONFIG_FOLDER = "M2F_Configs"
+if not isfolder(CONFIG_FOLDER) then
+    makefolder(CONFIG_FOLDER)
+end
+
+local AutoLoadFile = CONFIG_FOLDER .. "/autoload.json"
+
+-- Settings State Table
+local SettingsState = {
+    VoidSpam = false,
+    TpAimlock = false,
+    Kickout = false,
+    RoitAbuse = false,
+    NoSpread = false,
+    Esp = false,
+    Ragebot = false,
+    AntiSubspace = false,
+}
+
+local CurrentLoadedConfigName = "....."
+
+-- Utility Functions
+local function GetClosestPlayer()
+    local closestPlayer = nil
+    local shortestDistance = math.huge
+    local character = LocalPlayer.Character
+    if not character or not character:FindFirstChild("HumanoidRootPart") then return nil end
+    local rootPart = character.HumanoidRootPart
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            local targetRoot = player.Character.HumanoidRootPart
+            local distance = (rootPart.Position - targetRoot.Position).Magnitude
+            if distance < shortestDistance then
+                shortestDistance = distance
+                closestPlayer = player
+            end
+        end
+    end
+    return closestPlayer
+end
+
+-- ================= CONFIG SYSTEM =================
+local function SaveConfigData(configName)
+    local encoded = HttpService:JSONEncode(SettingsState)
+    writefile(CONFIG_FOLDER .. "/" .. configName .. ".json", encoded)
+    CurrentLoadedConfigName = configName
+end
+
+local function LoadConfigData(configName)
+    local path = CONFIG_FOLDER .. "/" .. configName .. ".json"
+    if isfile(path) then
+        local decoded = HttpService:JSONDecode(readfile(path))
+        for k, v in pairs(decoded) do
+            if SettingsState[k] ~= nil then
+                SettingsState[k] = v
+            end
+        end
+        CurrentLoadedConfigName = configName
+    end
+end
+
+if isfile(AutoLoadFile) then
+    local success, autoData = pcall(function()
+        return HttpService:JSONDecode(readfile(AutoLoadFile))
+    end)
+    if success and autoData and autoData.ConfigName then
+        LoadConfigData(autoData.ConfigName)
+    end
+end
+
+-- ================= CORE FEATURES IMPLEMENTATION (FIXED FOR RIVALS) =================
+
+-- 1. VOID SPAM
+RunService.Heartbeat:Connect(function()
+    if SettingsState.VoidSpam then
+        local character = LocalPlayer.Character
+        if character and character:FindFirstChild("HumanoidRootPart") then
+            local root = character.HumanoidRootPart
+            root.CFrame = CFrame.new(9999999, 500000, 9999999) * CFrame.Angles(math.random() * 100, math.random() * 100, math.random() * 100)
+        end
+    end
+end)
+
+-- 2. TP + AIMLOCK (Smooth Lerp following instead of hard snapping, continuous tracking)
+RunService.RenderStepped:Connect(function()
+    if SettingsState.TpAimlock then
+        local target = GetClosestPlayer()
+        local character = LocalPlayer.Character
+        if target and target.Character and target.Character:FindFirstChild("Head") and character and character:FindFirstChild("HumanoidRootPart") then
+            local targetHead = target.Character.Head
+            local root = character.HumanoidRootPart
+            
+            -- Smooth transition (Lerp) above head
+            local desiredCFrame = CFrame.lookAt(targetHead.Position + Vector3.new(0, 4, 0), targetHead.Position)
+            root.CFrame = root.CFrame:Lerp(desiredCFrame, 0.3)
+            
+            local tool = character:FindFirstChildOfClass("Tool") or (LocalPlayer.Backpack and LocalPlayer.Backpack:FindFirstChildOfClass("Tool"))
+            if tool then
+                pcall(function()
+                    tool:Activate()
+                end)
+            end
+        end
+    end
+end)
+
+-- 3. KICKOUT
+RunService.Heartbeat:Connect(function()
+    if SettingsState.Kickout then
+        local character = LocalPlayer.Character
+        if character and character:FindFirstChild("HumanoidRootPart") then
+            local rootPos = character.HumanoidRootPart.CFrame
+            for _, player in ipairs(Players:GetPlayers()) do
+                if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                    player.Character.HumanoidRootPart.CFrame = rootPos
+                end
+            end
+        end
+    end
+end)
+
+-- 4. ROIT ABUSE (Bypassing Rivals tool animation lock by force-applying AngularVelocity and resetting AutoRotate)
+RunService.Stepped:Connect(function()
+    if SettingsState.RoitAbuse then
+        local character = LocalPlayer.Character
+        if character and character:FindFirstChild("HumanoidRootPart") and character:FindFirstChild("Humanoid") then
+            character.Humanoid.AutoRotate = false
+            local root = character.HumanoidRootPart
+            local bav = root:FindFirstChild("M2F_BodyAngularVelocity")
+            if not bav then
+                bav = Instance.new("BodyAngularVelocity")
+                bav.Name = "M2F_BodyAngularVelocity"
+                bav.MaxTorque = Vector3.new(0, math.huge, 0)
+                bav.P = 12500
+                bav.Parent = root
+            end
+            bav.AngularVelocity = Vector3.new(0, 180, 0)
+        end
+    else
+        local character = LocalPlayer.Character
+        if character and character:FindFirstChild("HumanoidRootPart") and character:FindFirstChild("Humanoid") then
+            character.Humanoid.AutoRotate = true
+            local bav = character.HumanoidRootPart:FindFirstChild("M2F_BodyAngularVelocity")
+            if bav then bav:Destroy() end
+        end
+    end
+end)
+
+-- 5. NO SPREAD / RAPID FIRE (Forcing tool activation directly via VirtualUser / Tool functions)
+task.spawn(function()
+    while true do
+        if SettingsState.NoSpread then
+            local character = LocalPlayer.Character
+            if character then
+                local tool = character:FindFirstChildOfClass("Tool")
+                if tool then
+                    pcall(function()
+                        tool:Activate()
+                        task.wait(0.001)
+                        tool:Deactivate()
+                    end)
+                end
+            end
+        end
+        task.wait(0.01)
+    end
+end)
+
+-- 6. ESP
+local activeHighlights = {}
+RunService.Heartbeat:Connect(function()
+    if SettingsState.Esp then
+        local target = GetClosestPlayer()
+        for player, hl in pairs(activeHighlights) do
+            if player ~= target or not player.Character then
+                if hl then hl:Destroy() end
+                activeHighlights[player] = nil
+            end
+        end
+        if target and target.Character then
+            if not activeHighlights[target] then
+                local hl = Instance.new("Highlight")
+                hl.Name = "M2F_ESP"
+                hl.FillColor = Color3.fromRGB(255, 0, 0)
+                hl.FillTransparency = 0.6
+                hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+                hl.OutlineTransparency = 0
+                hl.Parent = target.Character
+                activeHighlights[target] = hl
+            end
+        end
+    else
+        for player, hl in pairs(activeHighlights) do
+            if hl then hl:Destroy() end
+        end
+        activeHighlights = {}
+    end
+end)
+
+-- 7 & 8. RAGEBOT & ANTI SUBSPACE (Fixed positional strike & strict top/side offsets)
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if not gameProcessed and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+        if SettingsState.Ragebot then
+            local character = LocalPlayer.Character
+            local target = GetClosestPlayer()
+            if character and character:FindFirstChild("HumanoidRootPart") and target and target.Character and target.Character:FindFirstChild("Head") then
+                local root = character.HumanoidRootPart
+                local targetHead = target.Character.Head
+                
+                local yOffset = 0
+                if SettingsState.AntiSubspace then
+                    -- Strictly from top and sides (positive Y only, never below)
+                    yOffset = math.random(6, 16)
+                else
+                    yOffset = math.random(-4, 14)
+                end
+                
+                local randomOffset = Vector3.new(math.random(-3, 3), yOffset, math.random(-3, 3))
+                root.CFrame = CFrame.new(targetHead.Position + randomOffset, targetHead.Position)
+                
+                local tool = character:FindFirstChildOfClass("Tool")
+                if tool then
+                    pcall(function()
+                        tool:Activate()
+                    end)
+                end
+                
+                task.delay(0.02, function()
+                    root.CFrame = CFrame.new(999999, 500000, 999999)
+                end)
+            end
+        end
+    end
+end)
+
+-- ================= LUXURIOUS CYBER-VIZOR UI CONSTRUCTION (HIGH-END REDESIGN) =================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "M2F_PremiumGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = CoreGui
+
+-- High-End Modern Floating Orb Icon (Sleek Dark Obsidian with Neon Gold Cyber-Ring)
+local IconBtn = Instance.new("TextButton")
+IconBtn.Name = "FloatingIcon"
+IconBtn.Size = UDim2.new(0, 52, 0, 52)
+IconBtn.Position = UDim2.new(0, 35, 0, 160)
+IconBtn.BackgroundColor3 = Color3.fromRGB(10, 10, 13)
+IconBtn.Text = "⚡"
+IconBtn.TextSize = 22
+IconBtn.Font = Enum.Font.GothamBold
+IconBtn.Parent = ScreenGui
+
+local UICornerIcon = Instance.new("UICorner")
+UICornerIcon.CornerRadius = UDim.new(1, 0)
+UICornerIcon.Parent = IconBtn
+
+local UIStrokeIcon = Instance.new("UIStroke")
+UIStrokeIcon.Color = Color3.fromRGB(255, 180, 0)
+UIStrokeIcon.Thickness = 2.5
+UIStrokeIcon.Parent = IconBtn
+
+-- Outer Cyber Ring Effect
+local OuterRing = Instance.new("Frame")
+OuterRing.Size = UDim2.new(1, 8, 1, 8)
+OuterRing.Position = UDim2.new(0, -4, 0, -4)
+OuterRing.BackgroundTransparency = 1
+OuterRing.Parent = IconBtn
+
+local OuterStroke = Instance.new("UIStroke")
+OuterStroke.Color = Color3.fromRGB(255, 215, 0)
+OuterStroke.Transparency = 0.4
+OuterStroke.Thickness = 1.5
+OuterStroke.Parent = OuterRing
+Instance.new("UICorner", OuterRing).CornerRadius = UDim.new(1, 0)
+
+-- Smooth Pulse & Breathing Animation
+task.spawn(function()
+    while true do
+        OuterRing.Rotation = (OuterRing.Rotation + 1.5) % 360
+        OuterStroke.Transparency = 0.2 + math.sin(tick() * 5) * 0.5
+        task.wait(0.03)
+    end
+end)
+
+-- Main Frame (Cyber-Noir Premium Theme)
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 520, 0, 400)
+MainFrame.Position = UDim2.new(0.5, -260, 0.5, -200)
+MainFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+MainFrame.BorderSizePixel = 0
+MainFrame.Visible = false
+MainFrame.Parent = ScreenGui
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 12)
+MainCorner.Parent = MainFrame
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color = Color3.fromRGB(255, 190, 0)
+MainStroke.Thickness = 1.5
+MainStroke.Parent = MainFrame
+
+-- Top Bar Header
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 45)
+TopBar.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+TopBar.BorderSizePixel = 0
+TopBar.Parent = MainFrame
+
+Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 12)
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -20, 1, 0)
+TitleLabel.Position = UDim2.new(0, 15, 0, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "M2F-LUA-PREMIUM // RIVALS EDITION"
+TitleLabel.TextColor3 = Color3.fromRGB(255, 205, 0)
+TitleLabel.TextSize = 14
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = TopBar
+
+-- Tab Buttons Container
+local TabButtonContainer = Instance.new("Frame")
+TabButtonContainer.Size = UDim2.new(1, -24, 0, 36)
+TabButtonContainer.Position = UDim2.new(0, 12, 0, 55)
+TabButtonContainer.BackgroundTransparency = 1
+TabButtonContainer.Parent = MainFrame
+
+local FeaturesTabBtn = Instance.new("TextButton")
+FeaturesTabBtn.Size = UDim2.new(0.48, 0, 1, 0)
+FeaturesTabBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+FeaturesTabBtn.Text = "FEATURES"
+FeaturesTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+FeaturesTabBtn.TextSize = 13
+FeaturesTabBtn.Font = Enum.Font.GothamBold
+FeaturesTabBtn.Parent = TabButtonContainer
+Instance.new("UICorner", FeaturesTabBtn).CornerRadius = UDim.new(0, 6)
+
+local SettingsTabBtn = Instance.new("TextButton")
+SettingsTabBtn.Size = UDim2.new(0.48, 0, 1, 0)
+SettingsTabBtn.Position = UDim2.new(0.52, 0, 0, 0)
+SettingsTabBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+SettingsTabBtn.Text = "SETTINGS"
+SettingsTabBtn.TextColor3 = Color3.fromRGB(130, 130, 140)
+SettingsTabBtn.TextSize = 13
+SettingsTabBtn.Font = Enum.Font.GothamBold
+SettingsTabBtn.Parent = TabButtonContainer
+Instance.new("UICorner", SettingsTabBtn).CornerRadius = UDim.new(0, 6)
+
+-- Scrollable Pages
+local FeaturesPage = Instance.new("ScrollingFrame")
+FeaturesPage.Size = UDim2.new(1, -24, 1, -110)
+FeaturesPage.Position = UDim2.new(0, 12, 0, 100)
+FeaturesPage.BackgroundTransparency = 1
+FeaturesPage.CanvasSize = UDim2.new(0, 0, 0, 510)
+FeaturesPage.ScrollBarThickness = 3
+FeaturesPage.Parent = MainFrame
+
+local SettingsPage = Instance.new("ScrollingFrame")
+SettingsPage.Size = UDim2.new(1, -24, 1, -110)
+SettingsPage.Position = UDim2.new(0, 12, 0, 100)
+SettingsPage.BackgroundTransparency = 1
+SettingsPage.CanvasSize = UDim2.new(0, 0, 0, 420)
+SettingsPage.ScrollBarThickness = 3
+SettingsPage.Visible = false
+SettingsPage.Parent = MainFrame
+
+-- Tab Navigation Logic
+FeaturesTabBtn.MouseButton1Click:Connect(function()
+    FeaturesPage.Visible = true
+    SettingsPage.Visible = false
+    FeaturesTabBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+    FeaturesTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    SettingsTabBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+    SettingsTabBtn.TextColor3 = Color3.fromRGB(130, 130, 140)
+end)
+
+SettingsTabBtn.MouseButton1Click:Connect(function()
+    FeaturesPage.Visible = false
+    SettingsPage.Visible = true
+    SettingsTabBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+    SettingsTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    FeaturesTabBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+    FeaturesTabBtn.TextColor3 = Color3.fromRGB(130, 130, 140)
+end)
+
+IconBtn.MouseButton1Click:Connect(function()
+    MainFrame.Visible = not MainFrame.Visible
+end)
+
+-- Feature Toggle Creator
+local function CreateFeatureToggle(name, labelText, yPos)
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, -8, 0, 46)
+    container.Position = UDim2.new(0, 0, 0, yPos)
+    container.BackgroundColor3 = Color3.fromRGB(16, 16, 21)
+    container.Parent = FeaturesPage
+    Instance.new("UICorner", container).CornerRadius = UDim.new(0, 6)
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -60, 1, 0)
+    label.Position = UDim2.new(0, 14, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = labelText
+    label.TextColor3 = Color3.fromRGB(225, 225, 230)
+    label.TextSize = 12
+    label.Font = Enum.Font.GothamMedium
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = container
+
+    local checkbox = Instance.new("TextButton")
+    checkbox.Size = UDim2.new(0, 26, 0, 26)
+    checkbox.Position = UDim2.new(1, -36, 0.5, -13)
+    checkbox.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+    checkbox.Text = ""
+    checkbox.Font = Enum.Font.GothamBold
+    checkbox.TextSize = 14
+    checkbox.TextColor3 = Color3.fromRGB(255, 215, 0)
+    checkbox.Parent = container
+    Instance.new("UICorner", checkbox).CornerRadius = UDim.new(0, 5)
+    Instance.new("UIStroke", checkbox).Color = Color3.fromRGB(255, 200, 0)
+
+    checkbox.MouseButton1Click:Connect(function()
+        SettingsState[name] = not SettingsState[name]
+        if SettingsState[name] then
+            checkbox.Text = "✓"
+            checkbox.BackgroundColor3 = Color3.fromRGB(45, 38, 10)
+        else
+            checkbox.Text = ""
+            checkbox.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+        end
+    end)
+end
+
+-- Populate Features List
+CreateFeatureToggle("VoidSpam", "VOID SPAM (Extreme distance + rapid spin)", 0)
+CreateFeatureToggle("TpAimlock", "TP + AIMLOCK (Smooth tracking above head)", 54)
+CreateFeatureToggle("Kickout", "KICKOUT (Pull all players to your position)", 108)
+CreateFeatureToggle("RoitAbuse", "ROIT ABUSE (Fast spin override for Rivals weapons)", 162)
+CreateFeatureToggle("NoSpread", "NO SPREAD (Extremely fast rapid fire)", 216)
+CreateFeatureToggle("Esp", "ESP (Red highlight box on closest target)", 270)
+CreateFeatureToggle("Ragebot", "RAGEBOT (Lightning strike attack pattern)", 324)
+CreateFeatureToggle("AntiSubspace", "ANTI SUBSPACE (Strict top/side strike offsets)", 378)
+
+-- ================= POPULATE SETTINGS PAGE =================
+
+-- 1. CURRENT LOAD Display
+local CurrentLoadLabel = Instance.new("TextLabel")
+CurrentLoadLabel.Size = UDim2.new(1, 0, 0, 38)
+CurrentLoadLabel.Position = UDim2.new(0, 0, 0, 10)
+CurrentLoadLabel.BackgroundColor3 = Color3.fromRGB(16, 16, 21)
+CurrentLoadLabel.Text = "CURRENT LOAD: " .. CurrentLoadedConfigName
+CurrentLoadLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
+CurrentLoadLabel.TextSize = 12
+CurrentLoadLabel.Font = Enum.Font.GothamBold
+CurrentLoadLabel.Parent = SettingsPage
+Instance.new("UICorner", CurrentLoadLabel).CornerRadius = UDim.new(0, 6)
+
+task.spawn(function()
+    while true do
+        CurrentLoadLabel.Text = "CURRENT LOAD: " .. CurrentLoadedConfigName
+        task.wait(0.5)
+    end
+end)
+
+-- 2. CREATE CONFIG
+local CreateBox = Instance.new("TextBox")
+CreateBox.Size = UDim2.new(0.64, 0, 0, 38)
+CreateBox.Position = UDim2.new(0, 0, 0, 60)
+CreateBox.BackgroundColor3 = Color3.fromRGB(16, 16, 21)
+CreateBox.PlaceholderText = "Enter Config Name (e.g. cfg1)"
+CreateBox.Text = ""
+CreateBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+CreateBox.TextSize = 12
+CreateBox.Font = Enum.Font.Gotham
+CreateBox.Parent = SettingsPage
+Instance.new("UICorner", CreateBox).CornerRadius = UDim.new(0, 6)
+
+local CreateBtn = Instance.new("TextButton")
+CreateBtn.Size = UDim2.new(0.33, 0, 0, 38)
+CreateBtn.Position = UDim2.new(0.67, 0, 0, 60)
+CreateBtn.BackgroundColor3 = Color3.fromRGB(40, 35, 12)
+CreateBtn.Text = "CREATE CONFIG"
+CreateBtn.TextColor3 = Color3.fromRGB(255, 215, 0)
+CreateBtn.TextSize = 11
+CreateBtn.Font = Enum.Font.GothamBold
+CreateBtn.Parent = SettingsPage
+Instance.new("UICorner", CreateBtn).CornerRadius = UDim.new(0, 6)
+Instance.new("UIStroke", CreateBtn).Color = Color3.fromRGB(255, 200, 0)
+
+CreateBtn.MouseButton1Click:Connect(function()
+    local name = CreateBox.Text
+    if name ~= "" then
+        SaveConfigData(name)
+        CreateBox.Text = ""
+    end
+end)
+
+-- 3. SAVE CONFIG
+local SaveBox = Instance.new("TextBox")
+SaveBox.Size = UDim2.new(0.64, 0, 0, 38)
+SaveBox.Position = UDim2.new(0, 0, 0, 110)
+SaveBox.BackgroundColor3 = Color3.fromRGB(16, 16, 21)
+SaveBox.PlaceholderText = "Config Name to Save/Update"
+SaveBox.Text = ""
+SaveBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+SaveBox.TextSize = 12
+SaveBox.Font = Enum.Font.Gotham
+SaveBox.Parent = SettingsPage
+Instance.new("UICorner", SaveBox).CornerRadius = UDim.new(0, 6)
+
+local SaveBtn = Instance.new("TextButton")
+SaveBtn.Size = UDim2.new(0.33, 0, 0, 38)
+SaveBtn.Position = UDim2.new(0.67, 0, 0, 110)
+SaveBtn.BackgroundColor3 = Color3.fromRGB(20, 38, 20)
+SaveBtn.Text = "SAVE CONFIG"
+SaveBtn.TextColor3 = Color3.fromRGB(100, 255, 100)
+SaveBtn.TextSize = 11
+SaveBtn.Font = Enum.Font.GothamBold
+SaveBtn.Parent = SettingsPage
+Instance.new("UICorner", SaveBtn).CornerRadius = UDim.new(0, 6)
+
+SaveBtn.MouseButton1Click:Connect(function()
+    local name = SaveBox.Text
+    if name ~= "" then
+        SaveConfigData(name)
+    end
+end)
+
+-- 4. SET AUTO LOAD
+local AutoLoadBtn = Instance.new("TextButton")
+AutoLoadBtn.Size = UDim2.new(1, 0, 0, 38)
+AutoLoadBtn.Position = UDim2.new(0, 0, 0, 160)
+AutoLoadBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 35)
+AutoLoadBtn.Text = "SET AUTO LOAD (Current Loaded Config)"
+AutoLoadBtn.TextColor3 = Color3.fromRGB(255, 215, 0)
+AutoLoadBtn.TextSize = 11
+AutoLoadBtn.Font = Enum.Font.GothamBold
+AutoLoadBtn.Parent = SettingsPage
+Instance.new("UICorner", AutoLoadBtn).CornerRadius = UDim.new(0, 6)
+
+AutoLoadBtn.MouseButton1Click:Connect(function()
+    if CurrentLoadedConfigName ~= "....." then
+        local data = { ConfigName = CurrentLoadedConfigName }
+        writefile(AutoLoadFile, HttpService:JSONEncode(data))
+    end
+end)
+
+-- 5. REMOVE AUTO LOAD
+local RemoveAutoLoadBtn = Instance.new("TextButton")
+RemoveAutoLoadBtn.Size = UDim2.new(1, 0, 0, 38)
+RemoveAutoLoadBtn.Position = UDim2.new(0, 0, 0, 210)
+RemoveAutoLoadBtn.BackgroundColor3 = Color3.fromRGB(45, 18, 18)
+RemoveAutoLoadBtn.Text = "REMOVE AUTO LOAD"
+RemoveAutoLoadBtn.TextColor3 = Color3.fromRGB(255, 100, 100)
+RemoveAutoLoadBtn.TextSize = 11
+RemoveAutoLoadBtn.Font = Enum.Font.GothamBold
+RemoveAutoLoadBtn.Parent = SettingsPage
+Instance.new("UICorner", RemoveAutoLoadBtn).CornerRadius = UDim.new(0, 6)
+
+RemoveAutoLoadBtn.MouseButton1Click:Connect(function()
+    if isfile(AutoLoadFile) then
+        delfile(AutoLoadFile)
+    end
+    CurrentLoadedConfigName = "....."
+end)
